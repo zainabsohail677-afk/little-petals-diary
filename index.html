@@ -36,6 +36,15 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
     <div id="authStatus" class="status hidden" role="status"></div>
   </section>
 
+  <section id="unlockPanel" class="panel hidden">
+    <h2>Unlock your diary 🌷</h2>
+    <p id="unlockHelp" class="muted">Enter your separate encryption password. It is never sent to Supabase or saved by this page.</p>
+    <label for="encryptionPassword">Encryption password</label>
+    <input id="encryptionPassword" type="password" autocomplete="off" placeholder="Your private encryption password">
+    <div class="row"><button id="unlockBtn">Unlock diary</button><button id="unlockSignOutBtn" class="secondary">Sign out</button></div>
+    <div id="unlockStatus" class="status hidden" role="status"></div>
+  </section>
+
   <section id="diaryPanel" class="hidden">
     <div class="panel topbar"><div><h2 style="margin:0">Your little diary</h2><span id="userLabel"></span></div><button id="signOutBtn" class="secondary">Sign out</button></div>
     <div class="editorgrid">
@@ -65,9 +74,15 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_P0wRzK-Bf1DCFmxMfxvIqw_ALkD7fPz
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 const $ = id => document.getElementById(id);
+const ENC_PREFIX = 'LPENC1:';
+const PBKDF2_ITERATIONS = 310000;
 let currentUser = null;
-let entries = [];
+let entries = [];              // Decrypted entries, memory only.
+let rawEntries = [];           // Encrypted rows as received from Supabase.
 let activeId = null;
+let encryptionKey = null;      // Never persisted or sent to the server.
+let encryptionSalt = null;
+let encryptionPassword = null; // Memory only; cleared on sign-out/page close.
 
 function showStatus(id, message, isError=false) {
   const el=$(id); el.textContent=message; el.classList.remove('hidden');
@@ -83,14 +98,105 @@ function friendlyError(error){
 function setLoggedIn(user){
   currentUser=user;
   $('authPanel').classList.toggle('hidden',!!user);
-  $('diaryPanel').classList.toggle('hidden',!user);
+  $('unlockPanel').classList.add('hidden');
+  $('diaryPanel').classList.add('hidden');
   $('userLabel').textContent=user ? user.email : '';
 }
-async function loadEntries(){
-  $('entryList').innerHTML='<p class="muted">Loading entries...</p>';
+function bytesToB64(bytes){
+  let binary=''; const chunk=0x8000;
+  for(let i=0;i<bytes.length;i+=chunk) binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+  return btoa(binary);
+}
+function b64ToBytes(value){return Uint8Array.from(atob(value),c=>c.charCodeAt(0));}
+function isEncrypted(value){return typeof value==='string' && value.startsWith(ENC_PREFIX);}
+function readEnvelope(value){
+  if(!isEncrypted(value)) return null;
+  return JSON.parse(new TextDecoder().decode(b64ToBytes(value.slice(ENC_PREFIX.length))));
+}
+async function deriveKey(password,salt){
+  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:PBKDF2_ITERATIONS,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function encryptText(value,key,salt){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(String(value ?? '')));
+  const envelope={v:1,salt:bytesToB64(salt),iv:bytesToB64(iv),data:bytesToB64(new Uint8Array(cipher))};
+  return ENC_PREFIX+bytesToB64(new TextEncoder().encode(JSON.stringify(envelope)));
+}
+async function decryptText(value,password,keyCache){
+  if(!isEncrypted(value)) return String(value ?? '');
+  const env=readEnvelope(value);
+  if(!env || env.v!==1 || !env.salt || !env.iv || !env.data) throw new Error('Encrypted entry format is not recognized.');
+  const salt=b64ToBytes(env.salt); const saltId=env.salt;
+  let key=keyCache.get(saltId);
+  if(!key){key=await deriveKey(password,salt);keyCache.set(saltId,key);}
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64ToBytes(env.iv)},key,b64ToBytes(env.data));
+  return new TextDecoder().decode(plain);
+}
+async function loadRawEntries(){
+  $('entryList').innerHTML='<p class="muted">Loading encrypted entries...</p>';
   const {data,error}=await db.from('diary_entries').select('*').order('updated_at',{ascending:false});
-  if(error){showStatus('dataStatus','Could not load entries: '+friendlyError(error),true);return;}
-  entries=data||[]; renderEntries();
+  if(error) throw error;
+  rawEntries=data||[];
+}
+function showUnlock(){
+  $('authPanel').classList.add('hidden'); $('diaryPanel').classList.add('hidden');
+  $('unlockPanel').classList.remove('hidden'); $('encryptionPassword').value='';
+  clearStatus('unlockStatus'); $('encryptionPassword').focus();
+  const hasEncrypted=rawEntries.some(r=>isEncrypted(r.title)||isEncrypted(r.content));
+  const hasPlain=rawEntries.some(r=>!isEncrypted(r.title)||!isEncrypted(r.content));
+  $('unlockHelp').textContent=rawEntries.length
+    ? (hasEncrypted && hasPlain
+      ? 'Enter your encryption password. Some entries still need safe migration; nothing will be deleted.'
+      : hasEncrypted
+        ? 'Enter the encryption password you created for this diary. It is not sent to Supabase.'
+        : 'First-time setup: choose a strong, separate encryption password. Your existing entries will be encrypted in place after verification.')
+    : 'First-time setup: choose a strong, separate encryption password. Keep it safe; it cannot be recovered if lost.';
+  $('unlockBtn').textContent=hasEncrypted?'Unlock diary':'Set encryption password';
+}
+async function unlockDiary(){
+  const password=$('encryptionPassword').value;
+  if(password.length<12){showStatus('unlockStatus','Encryption password kam az kam 12 characters ka rakho. Aisa password choose karo jo tum safely yaad ya password manager mein rakh sako.',true);return;}
+  $('unlockBtn').disabled=true; $('unlockStatus').classList.remove('hidden'); $('unlockStatus').textContent='Checking password and preparing encrypted entries...';
+  try{
+    const encryptedSample=rawEntries.flatMap(r=>[r.title,r.content]).find(isEncrypted);
+    let salt=encryptedSample?b64ToBytes(readEnvelope(encryptedSample).salt):crypto.getRandomValues(new Uint8Array(16));
+    const cache=new Map();
+    // Decrypt every existing row first. No database changes are made unless all rows pass.
+    const plainRows=[];
+    for(const row of rawEntries){
+      const title=await decryptText(row.title,password,cache);
+      const content=await decryptText(row.content,password,cache);
+      plainRows.push({...row,title,content});
+    }
+    let key=cache.get(bytesToB64(salt));
+    if(!key) key=await deriveKey(password,salt);
+    // Encrypt legacy/plain rows. Already encrypted rows are preserved byte-for-byte.
+    for(let i=0;i<rawEntries.length;i++){
+      const raw=rawEntries[i];
+      if(!isEncrypted(raw.title)||!isEncrypted(raw.content)){
+        const encryptedTitle=isEncrypted(raw.title)?raw.title:await encryptText(plainRows[i].title,key,salt);
+        const encryptedContent=isEncrypted(raw.content)?raw.content:await encryptText(plainRows[i].content,key,salt);
+        const {error}=await db.from('diary_entries').update({title:encryptedTitle,content:encryptedContent}).eq('id',raw.id);
+        if(error) throw new Error('Encryption migration stopped safely: '+friendlyError(error)+'. Re-enter the same encryption password to continue.');
+        rawEntries[i]={...raw,title:encryptedTitle,content:encryptedContent};
+      }
+    }
+    // Verify by decrypting the final encrypted rows before showing the diary.
+    const verifyCache=new Map();
+    const verified=[];
+    for(const row of rawEntries){
+      if(!isEncrypted(row.title)||!isEncrypted(row.content)) throw new Error('Some entries still need encryption. Please unlock again to continue.');
+      verified.push({...row,title:await decryptText(row.title,password,verifyCache),content:await decryptText(row.content,password,verifyCache)});
+    }
+    encryptionKey=key; encryptionSalt=salt; encryptionPassword=password; entries=verified;
+    $('encryptionPassword').value='';
+    $('unlockPanel').classList.add('hidden'); $('diaryPanel').classList.remove('hidden');
+    blankEntry(); renderEntries(); $('saveStatus').textContent='Diary unlocked. Entries are encrypted before they are sent to Supabase.';
+  }catch(err){
+    encryptionKey=null; encryptionSalt=null; encryptionPassword=null;
+    showStatus('unlockStatus','Unlock nahi ho saka: '+(err?.name==='OperationError'?'Password ghalat hai, ya encrypted data verify nahi ho saka.':friendlyError(err)),true);
+  }finally{$('unlockBtn').disabled=false;}
 }
 function renderEntries(){
   const q=$('search').value.trim().toLowerCase();
@@ -112,32 +218,38 @@ function blankEntry(){
   activeId=null; $('entryTitle').value=''; $('entryContent').value=''; $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; renderEntries();
 }
 async function saveEntry(){
-  if(!currentUser)return;
+  if(!currentUser||!encryptionKey||!encryptionSalt)return;
   const title=$('entryTitle').value.trim(); const content=$('entryContent').value;
   if(!title && !content.trim()){showStatus('saveStatus','Write a title or some text before saving.',true);return;}
-  $('saveBtn').disabled=true; $('saveStatus').textContent='Saving...';
-  const now=new Date().toISOString();
-  let result;
-  if(activeId){
-    result=await db.from('diary_entries').update({title,content,updated_at:now}).eq('id',activeId).select().single();
-  }else{
-    result=await db.from('diary_entries').insert({user_id:currentUser.id,title,content,updated_at:now}).select().single();
-  }
-  $('saveBtn').disabled=false;
-  if(result.error){$('saveStatus').textContent='Save failed: '+friendlyError(result.error);return;}
-  if(activeId){entries=entries.map(e=>e.id===activeId?result.data:e);}else{entries.unshift(result.data);activeId=result.data.id;}
-  $('saveStatus').textContent='Saved securely to your account.'; renderEntries();
+  $('saveBtn').disabled=true; $('saveStatus').textContent='Encrypting and saving...';
+  try{
+    const encryptedTitle=await encryptText(title,encryptionKey,encryptionSalt);
+    const encryptedContent=await encryptText(content,encryptionKey,encryptionSalt);
+    const now=new Date().toISOString(); let result;
+    if(activeId){
+      result=await db.from('diary_entries').update({title:encryptedTitle,content:encryptedContent,updated_at:now}).eq('id',activeId).select().single();
+    }else{
+      result=await db.from('diary_entries').insert({user_id:currentUser.id,title:encryptedTitle,content:encryptedContent,updated_at:now}).select().single();
+    }
+    if(result.error)throw result.error;
+    const plain={...result.data,title,content};
+    if(activeId){entries=entries.map(e=>e.id===activeId?plain:e);rawEntries=rawEntries.map(e=>e.id===activeId?result.data:e);}
+    else{entries.unshift(plain);rawEntries.unshift(result.data);activeId=result.data.id;}
+    $('saveStatus').textContent='Encrypted and saved to your account.'; renderEntries();
+  }catch(err){$('saveStatus').textContent='Save failed: '+friendlyError(err);}
+  finally{$('saveBtn').disabled=false;}
 }
 async function deleteEntry(){
   if(!activeId)return;
   if(!confirm('Delete this diary entry? This cannot be undone.'))return;
   const {error}=await db.from('diary_entries').delete().eq('id',activeId);
   if(error){$('saveStatus').textContent='Delete failed: '+friendlyError(error);return;}
-  entries=entries.filter(e=>e.id!==activeId); blankEntry(); $('saveStatus').textContent='Entry deleted.'; renderEntries();
+  entries=entries.filter(e=>e.id!==activeId); rawEntries=rawEntries.filter(e=>e.id!==activeId); blankEntry(); $('saveStatus').textContent='Entry deleted.'; renderEntries();
 }
 function downloadBackup(){
-  const blob=new Blob([JSON.stringify({app:'Little Petals',version:1,entries},null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='little-petals-diary-backup.json'; a.click(); URL.revokeObjectURL(url);
+  // Export only the ciphertext rows fetched from Supabase, never decrypted text.
+  const blob=new Blob([JSON.stringify({app:'Little Petals',version:2,encryption:'LPENC1',entries:rawEntries},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='little-petals-encrypted-backup.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function extractEntries(data){
   if(Array.isArray(data))return data;
@@ -149,19 +261,23 @@ function extractEntries(data){
 async function importBackup(file){
   clearStatus('dataStatus');
   try{
-    const parsed=JSON.parse(await file.text()); const old=extractEntries(parsed);
-    const rows=old.map(e=>({
-      user_id:currentUser.id,
-      title:String(e.title ?? e.name ?? e.heading ?? 'Untitled entry'),
-      content:String(e.content ?? e.body ?? e.text ?? e.entry ?? ''),
-      created_at:e.created_at||e.createdAt||e.date||new Date().toISOString(),
-      updated_at:e.updated_at||e.updatedAt||e.created_at||e.createdAt||e.date||new Date().toISOString()
-    })).filter(e=>e.content.trim()||e.title.trim());
+    const parsed=JSON.parse(await file.text()); const old=extractEntries(parsed); const keyCache=new Map();
+    const rows=[];
+    for(const e of old){
+      const title=await decryptText(String(e.title ?? e.name ?? e.heading ?? 'Untitled entry'),encryptionPassword,keyCache);
+      const content=await decryptText(String(e.content ?? e.body ?? e.text ?? e.entry ?? ''),encryptionPassword,keyCache);
+      if(!content.trim()&&!title.trim())continue;
+      rows.push({user_id:currentUser.id,title:await encryptText(title,encryptionKey,encryptionSalt),content:await encryptText(content,encryptionKey,encryptionSalt),created_at:e.created_at||e.createdAt||e.date||new Date().toISOString(),updated_at:e.updated_at||e.updatedAt||e.created_at||e.createdAt||e.date||new Date().toISOString()});
+    }
     if(!rows.length)throw new Error('No diary entries were found in this backup.');
     const {error}=await db.from('diary_entries').insert(rows);
     if(error)throw error;
-    showStatus('dataStatus',rows.length+' entr(y/ies) imported successfully. Your original backup file is unchanged.');
-    await loadEntries(); blankEntry();
+    showStatus('dataStatus',rows.length+' entr(y/ies) imported and encrypted. Original backup file is unchanged.');
+    await loadRawEntries();
+    // Refresh decrypted in-memory list from the encrypted database rows.
+    const cache=new Map(); entries=[];
+    for(const r of rawEntries)entries.push({...r,title:await decryptText(r.title,encryptionPassword,cache),content:await decryptText(r.content,encryptionPassword,cache)});
+    blankEntry();
   }catch(err){showStatus('dataStatus','Import failed: '+friendlyError(err),true);}
   $('importFile').value='';
 }
@@ -171,7 +287,7 @@ $('signInBtn').addEventListener('click',async()=>{
   if(!email||!password){showStatus('authStatus','Email aur password dono enter karo.',true);return;}
   const {data,error}=await db.auth.signInWithPassword({email,password});
   if(error){showStatus('authStatus',friendlyError(error),true);return;}
-  setLoggedIn(data.user); await loadEntries(); blankEntry();
+  setLoggedIn(data.user); try{await loadRawEntries();showUnlock();}catch(err){showStatus('authStatus','Could not load entries: '+friendlyError(err),true);}
 });
 $('signUpBtn').addEventListener('click',async()=>{
   clearStatus('authStatus'); const email=$('email').value.trim(),password=$('password').value;
@@ -179,10 +295,13 @@ $('signUpBtn').addEventListener('click',async()=>{
   if(password.length<8){showStatus('authStatus','Password kam az kam 8 characters ka rakho.',true);return;}
   const {data,error}=await db.auth.signUp({email,password});
   if(error){showStatus('authStatus',friendlyError(error),true);return;}
-  if(data.session){setLoggedIn(data.user);await loadEntries();blankEntry();}
+  if(data.session){setLoggedIn(data.user);try{await loadRawEntries();showUnlock();}catch(err){showStatus('authStatus','Could not load entries: '+friendlyError(err),true);}}
   else showStatus('authStatus','Account request ho gayi. Apni email inbox mein Supabase ka verification link open karo, phir yahan sign in karo.');
 });
-$('signOutBtn').addEventListener('click',async()=>{await db.auth.signOut();setLoggedIn(null);entries=[];activeId=null;});
+$('signOutBtn').addEventListener('click',async()=>{await db.auth.signOut();encryptionKey=null;encryptionSalt=null;encryptionPassword=null;entries=[];rawEntries=[];activeId=null;setLoggedIn(null);});
+$('unlockSignOutBtn').addEventListener('click',async()=>{await db.auth.signOut();encryptionKey=null;encryptionSalt=null;encryptionPassword=null;entries=[];rawEntries=[];activeId=null;setLoggedIn(null);});
+$('unlockBtn').addEventListener('click',unlockDiary);
+$('encryptionPassword').addEventListener('keydown',e=>{if(e.key==='Enter')unlockDiary();});
 $('newBtn').addEventListener('click',blankEntry);
 $('saveBtn').addEventListener('click',saveEntry);
 $('deleteBtn').addEventListener('click',deleteEntry);
@@ -192,10 +311,10 @@ $('importFile').addEventListener('change',e=>{if(e.target.files[0])importBackup(
 $('deleteBtn').disabled=true;
 
 db.auth.getSession().then(async({data})=>{
-  if(data.session){setLoggedIn(data.session.user);await loadEntries();blankEntry();}
+  if(data.session){setLoggedIn(data.session.user);try{await loadRawEntries();showUnlock();}catch(err){showStatus('authStatus','Could not load entries: '+friendlyError(err),true);}}
 });
 db.auth.onAuthStateChange((_event,session)=>{
-  if(!session){setLoggedIn(null);entries=[];activeId=null;}
+  if(!session){encryptionKey=null;encryptionSalt=null;encryptionPassword=null;entries=[];rawEntries=[];activeId=null;setLoggedIn(null);}
 });
 </script>
 </body>
