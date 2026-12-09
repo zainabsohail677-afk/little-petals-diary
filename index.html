@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Little Petals Diary</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--pink:#d97791;--deep:#8d4961;--cream:#fffaf7;--paper:#fff;--ink:#493943;--muted:#927d87;--line:#f0dce3;--rose:#fbe8ee}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#fff8f6,#fceef2);font-family:Georgia,serif;color:var(--ink);min-height:100vh}
+.wrap{max-width:960px;margin:0 auto;padding:28px 16px 60px}.brand{text-align:center;margin:12px 0 24px}.brand h1{font-size:clamp(2rem,6vw,3rem);margin:0;color:var(--deep);font-weight:normal}.brand p{color:var(--muted);margin:8px 0}
+.panel{background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 10px 35px #8d49610d;margin:16px 0}
+h2{font-weight:normal;color:var(--deep);margin:0 0 14px}label{display:block;font-size:.95rem;margin:12px 0 6px;color:var(--deep)}
+input,textarea{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:#fffdfd;color:var(--ink);font:16px Arial,sans-serif;outline:none}
+textarea{min-height:230px;resize:vertical;line-height:1.6}input:focus,textarea:focus{border-color:var(--pink);box-shadow:0 0 0 3px #d9779118}
+button,.filebtn{border:0;border-radius:999px;padding:11px 18px;background:var(--pink);color:white;font-size:14px;cursor:pointer;margin:8px 6px 0 0}
+button.secondary,.filebtn.secondary{background:var(--rose);color:var(--deep)}button.danger{background:#f5e1e4;color:#8a344b}
+button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.muted{color:var(--muted);font:13px Arial,sans-serif;line-height:1.5}
+.hidden{display:none!important}.status{padding:10px 12px;border-radius:10px;background:#fff2f5;color:var(--deep);font:14px Arial,sans-serif;margin:12px 0;white-space:pre-wrap}
+.entry-list{display:grid;gap:9px;margin-top:14px}.entry{padding:13px 15px;border:1px solid var(--line);border-radius:13px;background:#fffafa;cursor:pointer}.entry strong{display:block;color:var(--deep);font-size:1.05rem;font-weight:normal}.entry small{color:var(--muted);font:12px Arial,sans-serif}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.topbar span{font:13px Arial,sans-serif;color:var(--muted);overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320px}
+@media(min-width:760px){.editorgrid{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}.editorgrid .panel{margin:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand"><h1>Little Petals</h1><p>A little place for your thoughts 🌷</p></header>
+
+  <section id="authPanel" class="panel">
+    <h2>Welcome to your diary</h2>
+    <p class="muted">Sign in with your email, or create your own account. Your entries are saved to your Supabase project and need an internet connection to sync across devices.</p>
+    <label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="At least 8 characters">
+    <div class="row"><button id="signInBtn">Sign in</button><button id="signUpBtn" class="secondary">Create account</button></div>
+    <div id="authStatus" class="status hidden" role="status"></div>
+  </section>
+
+  <section id="diaryPanel" class="hidden">
+    <div class="panel topbar"><div><h2 style="margin:0">Your little diary</h2><span id="userLabel"></span></div><button id="signOutBtn" class="secondary">Sign out</button></div>
+    <div class="editorgrid">
+      <aside class="panel">
+        <button id="newBtn">+ New entry</button>
+        <label for="search">Find an entry</label><input id="search" class="search" type="search" placeholder="Search your diary...">
+        <div id="entryList" class="entry-list"></div>
+        <hr>
+        <h2 style="font-size:1.2rem">Backup & restore</h2>
+        <p class="muted">Download a copy for safekeeping, or import your old Little Petals JSON backup. Importing adds entries; it does not delete existing ones.</p>
+        <div class="row"><button id="exportBtn" class="secondary">Save backup</button><label class="filebtn secondary" for="importFile">Restore backup</label><input id="importFile" type="file" accept=".json,application/json" class="hidden"></div>
+        <div id="dataStatus" class="status hidden" role="status"></div>
+      </aside>
+      <main class="panel">
+        <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
+        <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
+        <div class="row"><button id="saveBtn">Save entry</button><button id="deleteBtn" class="danger">Delete entry</button></div>
+        <p id="saveStatus" class="muted">Your writing is saved when you press “Save entry”.</p>
+      </main>
+    </div>
+  </section>
+  <p class="muted" style="text-align:center;margin-top:24px">Keep your password private. Never share it with anyone.</p>
+</div>
+<script>
+const SUPABASE_URL = "https://etkiupbdtmfqoeogvyhc.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_P0wRzK-Bf1DCFmxMfxvIqw_ALkD7fPz";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+const $ = id => document.getElementById(id);
+let currentUser = null;
+let entries = [];
+let activeId = null;
+
+function showStatus(id, message, isError=false) {
+  const el=$(id); el.textContent=message; el.classList.remove('hidden');
+  el.style.background=isError?'#fff0f0':'#fff2f5';
+}
+function clearStatus(id){$(id).classList.add('hidden');}
+function friendlyError(error){
+  const msg=error?.message || String(error);
+  if(msg.includes('Invalid login credentials')) return 'Email ya password sahi nahi hai.';
+  if(msg.toLowerCase().includes('email not confirmed')) return 'Pehle apni email inbox mein verification link open karo.';
+  return msg;
+}
+function setLoggedIn(user){
+  currentUser=user;
+  $('authPanel').classList.toggle('hidden',!!user);
+  $('diaryPanel').classList.toggle('hidden',!user);
+  $('userLabel').textContent=user ? user.email : '';
+}
+async function loadEntries(){
+  $('entryList').innerHTML='<p class="muted">Loading entries...</p>';
+  const {data,error}=await db.from('diary_entries').select('*').order('updated_at',{ascending:false});
+  if(error){showStatus('dataStatus','Could not load entries: '+friendlyError(error),true);return;}
+  entries=data||[]; renderEntries();
+}
+function renderEntries(){
+  const q=$('search').value.trim().toLowerCase();
+  const filtered=entries.filter(e=>(e.title||'').toLowerCase().includes(q)||(e.content||'').toLowerCase().includes(q));
+  $('entryList').innerHTML='';
+  if(!filtered.length){$('entryList').innerHTML='<p class="muted">No entries yet. Start with “New entry”.</p>';return;}
+  filtered.forEach(e=>{
+    const item=document.createElement('button'); item.className='entry'; item.style.textAlign='left'; item.style.width='100%'; item.style.margin='0'; item.style.borderRadius='13px'; item.style.background=e.id===activeId?'#fbe8ee':'#fffafa'; item.style.color='inherit';
+    const title=document.createElement('strong'); title.textContent=e.title||'Untitled entry';
+    const date=document.createElement('small'); date.textContent=new Date(e.updated_at||e.created_at).toLocaleString();
+    item.append(title,date); item.addEventListener('click',()=>openEntry(e.id)); $('entryList').append(item);
+  });
+}
+function openEntry(id){
+  const e=entries.find(x=>x.id===id); if(!e)return;
+  activeId=id; $('entryTitle').value=e.title||''; $('entryContent').value=e.content||''; $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; renderEntries();
+}
+function blankEntry(){
+  activeId=null; $('entryTitle').value=''; $('entryContent').value=''; $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; renderEntries();
+}
+async function saveEntry(){
+  if(!currentUser)return;
+  const title=$('entryTitle').value.trim(); const content=$('entryContent').value;
+  if(!title && !content.trim()){showStatus('saveStatus','Write a title or some text before saving.',true);return;}
+  $('saveBtn').disabled=true; $('saveStatus').textContent='Saving...';
+  const now=new Date().toISOString();
+  let result;
+  if(activeId){
+    result=await db.from('diary_entries').update({title,content,updated_at:now}).eq('id',activeId).select().single();
+  }else{
+    result=await db.from('diary_entries').insert({user_id:currentUser.id,title,content,updated_at:now}).select().single();
+  }
+  $('saveBtn').disabled=false;
+  if(result.error){$('saveStatus').textContent='Save failed: '+friendlyError(result.error);return;}
+  if(activeId){entries=entries.map(e=>e.id===activeId?result.data:e);}else{entries.unshift(result.data);activeId=result.data.id;}
+  $('saveStatus').textContent='Saved securely to your account.'; renderEntries();
+}
+async function deleteEntry(){
+  if(!activeId)return;
+  if(!confirm('Delete this diary entry? This cannot be undone.'))return;
+  const {error}=await db.from('diary_entries').delete().eq('id',activeId);
+  if(error){$('saveStatus').textContent='Delete failed: '+friendlyError(error);return;}
+  entries=entries.filter(e=>e.id!==activeId); blankEntry(); $('saveStatus').textContent='Entry deleted.'; renderEntries();
+}
+function downloadBackup(){
+  const blob=new Blob([JSON.stringify({app:'Little Petals',version:1,entries},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='little-petals-diary-backup.json'; a.click(); URL.revokeObjectURL(url);
+}
+function extractEntries(data){
+  if(Array.isArray(data))return data;
+  if(data && Array.isArray(data.entries))return data.entries;
+  if(data && Array.isArray(data.diaryEntries))return data.diaryEntries;
+  if(data && data.state && Array.isArray(data.state.entries))return data.state.entries;
+  throw new Error('This JSON backup format was not recognized. Keep the original backup safe and ask for help.');
+}
+async function importBackup(file){
+  clearStatus('dataStatus');
+  try{
+    const parsed=JSON.parse(await file.text()); const old=extractEntries(parsed);
+    const rows=old.map(e=>({
+      user_id:currentUser.id,
+      title:String(e.title ?? e.name ?? e.heading ?? 'Untitled entry'),
+      content:String(e.content ?? e.body ?? e.text ?? e.entry ?? ''),
+      created_at:e.created_at||e.createdAt||e.date||new Date().toISOString(),
+      updated_at:e.updated_at||e.updatedAt||e.created_at||e.createdAt||e.date||new Date().toISOString()
+    })).filter(e=>e.content.trim()||e.title.trim());
+    if(!rows.length)throw new Error('No diary entries were found in this backup.');
+    const {error}=await db.from('diary_entries').insert(rows);
+    if(error)throw error;
+    showStatus('dataStatus',rows.length+' entr(y/ies) imported successfully. Your original backup file is unchanged.');
+    await loadEntries(); blankEntry();
+  }catch(err){showStatus('dataStatus','Import failed: '+friendlyError(err),true);}
+  $('importFile').value='';
+}
+
+$('signInBtn').addEventListener('click',async()=>{
+  clearStatus('authStatus'); const email=$('email').value.trim(),password=$('password').value;
+  if(!email||!password){showStatus('authStatus','Email aur password dono enter karo.',true);return;}
+  const {data,error}=await db.auth.signInWithPassword({email,password});
+  if(error){showStatus('authStatus',friendlyError(error),true);return;}
+  setLoggedIn(data.user); await loadEntries(); blankEntry();
+});
+$('signUpBtn').addEventListener('click',async()=>{
+  clearStatus('authStatus'); const email=$('email').value.trim(),password=$('password').value;
+  if(!email||!password){showStatus('authStatus','Email aur password dono enter karo.',true);return;}
+  if(password.length<8){showStatus('authStatus','Password kam az kam 8 characters ka rakho.',true);return;}
+  const {data,error}=await db.auth.signUp({email,password});
+  if(error){showStatus('authStatus',friendlyError(error),true);return;}
+  if(data.session){setLoggedIn(data.user);await loadEntries();blankEntry();}
+  else showStatus('authStatus','Account request ho gayi. Apni email inbox mein Supabase ka verification link open karo, phir yahan sign in karo.');
+});
+$('signOutBtn').addEventListener('click',async()=>{await db.auth.signOut();setLoggedIn(null);entries=[];activeId=null;});
+$('newBtn').addEventListener('click',blankEntry);
+$('saveBtn').addEventListener('click',saveEntry);
+$('deleteBtn').addEventListener('click',deleteEntry);
+$('search').addEventListener('input',renderEntries);
+$('exportBtn').addEventListener('click',downloadBackup);
+$('importFile').addEventListener('change',e=>{if(e.target.files[0])importBackup(e.target.files[0]);});
+$('deleteBtn').disabled=true;
+
+db.auth.getSession().then(async({data})=>{
+  if(data.session){setLoggedIn(data.session.user);await loadEntries();blankEntry();}
+});
+db.auth.onAuthStateChange((_event,session)=>{
+  if(!session){setLoggedIn(null);entries=[];activeId=null;}
+});
+</script>
+</body>
+</html>
