@@ -61,6 +61,18 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
       <main class="panel">
         <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
         <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
+        <div class="panel" style="margin:14px 0;padding:14px;background:#fff8fa">
+          <h2 style="font-size:1.1rem;margin-bottom:6px">Mood Insight</h2>
+          <p id="moodResult" class="muted" aria-live="polite">📝 Your mood insight will appear here as you write.</p>
+          <p class="muted">An estimate based on the words in this entry. Your writing is analyzed locally in your browser; this is not a clinical assessment.</p>
+        </div>
+        <hr>
+        <h2 style="font-size:1.2rem">Photos & videos</h2>
+        <p class="muted">Media is encrypted in this browser before it is uploaded. Save the diary entry first, then attach files. Free-plan upload limit may apply.</p>
+        <label for="mediaFiles">Choose photos or videos</label><input id="mediaFiles" type="file" accept="image/*,video/*" multiple>
+        <div class="row"><button id="uploadMediaBtn" class="secondary" disabled>Upload encrypted media</button></div>
+        <div id="mediaStatus" class="status hidden" role="status"></div>
+        <div id="mediaList" class="entry-list"></div>
         <div class="row"><button id="saveBtn">Save entry</button><button id="deleteBtn" class="danger">Delete entry</button></div>
         <p id="saveStatus" class="muted">Your writing is saved when you press “Save entry”.</p>
       </main>
@@ -198,6 +210,29 @@ async function unlockDiary(){
     showStatus('unlockStatus','Unlock nahi ho saka: '+(err?.name==='OperationError'?'Password ghalat hai, ya encrypted data verify nahi ho saka.':friendlyError(err)),true);
   }finally{$('unlockBtn').disabled=false;}
 }
+// Private, on-device mood estimate. This is a gentle writing cue, not a diagnosis.
+const MOOD_WORDS={
+  'Joyful':{emoji:'😊',words:['happy','khush','khushi','maza','mazay','excited','exciting','great','good day','acha din','bohat acha','bohat khush','smile','smiling','enjoy','enjoyed','proud','successful','yay','❤️','💕','😊','🥰']},
+  'Sad':{emoji:'😔',words:['sad','udaas','dukhi','rona','ro rahi','cry','crying','hurt','dil toot','toot gaya','tanha','akeli','alone','miss','yaad aa','disappointed','disappointment','empty','low','down','💔','😢','😭']},
+  'Anxious':{emoji:'😟',words:['anxious','anxiety','worried','worry','tension','pareshan','ghabra','ghabrahat','dar lag','darr','fear','scared','overthink','overthinking','restless','bechain','confused about','what if','😟','😰']},
+  'Frustrated':{emoji:'😠',words:['angry','anger','gussa','ghussa','irritated','annoyed','frustrated','frustration','nafrat','hate','tang aa','fed up','unfair','😠','😡']},
+  'Calm':{emoji:'😌',words:['calm','peaceful','sukoon','pur sukoon','relaxed','relax','satisfied','itminan','comfortable','theek hoon','theek hun','fine','settled','quiet mind','😌']},
+  'Grateful':{emoji:'🙏',words:['grateful','thankful','shukar','shukar alhamdulillah','alhamdulillah','blessed','blessing','thank you Allah','Allah ka shukar','grateful for','🙏']},
+  'Tired':{emoji:'😴',words:['tired','exhausted','thak','thaki','bohat thak','neend nahi','sleepy','drained','low energy','burnt out','overwhelmed','😴']}
+};
+function detectMood(text){
+  const t=String(text||'').toLowerCase();
+  if(!t.trim()) return {label:'No entry yet',emoji:'📝',note:'Your mood insight will appear here once you start writing.'};
+  const scores=Object.entries(MOOD_WORDS).map(([label,m])=>({label,emoji:m.emoji,score:m.words.reduce((n,w)=>n+(t.includes(w)?(w.length>5?2:1):0),0)})).sort((a,b)=>b.score-a.score);
+  if(!scores[0]||scores[0].score===0) return {label:'Undetermined',emoji:'🔎',note:'There are not enough clear mood indicators in this entry to suggest a mood.'};
+  if(scores[1] && scores[0].score===scores[1].score) return {label:'Mixed feelings',emoji:'🫧',note:'This entry contains indicators of more than one emotion.'};
+  return {label:scores[0].label,emoji:scores[0].emoji,note:'Suggested from the language used in this entry.'};
+}
+function updateMoodPreview(text){
+  const mood=detectMood(text);
+  const el=$('moodResult');
+  if(el) el.textContent=mood.emoji+' '+mood.label+' — '+mood.note;
+}
 function renderEntries(){
   const q=$('search').value.trim().toLowerCase();
   const filtered=entries.filter(e=>(e.title||'').toLowerCase().includes(q)||(e.content||'').toLowerCase().includes(q));
@@ -207,15 +242,16 @@ function renderEntries(){
     const item=document.createElement('button'); item.className='entry'; item.style.textAlign='left'; item.style.width='100%'; item.style.margin='0'; item.style.borderRadius='13px'; item.style.background=e.id===activeId?'#fbe8ee':'#fffafa'; item.style.color='inherit';
     const title=document.createElement('strong'); title.textContent=e.title||'Untitled entry';
     const date=document.createElement('small'); date.textContent=new Date(e.updated_at||e.created_at).toLocaleString();
-    item.append(title,date); item.addEventListener('click',()=>openEntry(e.id)); $('entryList').append(item);
+    const mood=document.createElement('small'); const detectedMood=detectMood(e.content); mood.textContent=detectedMood.emoji+' '+detectedMood.label; mood.style.display='block'; mood.style.marginTop='4px';
+    item.append(title,date,mood); item.addEventListener('click',()=>openEntry(e.id)); $('entryList').append(item);
   });
 }
 function openEntry(id){
   const e=entries.find(x=>x.id===id); if(!e)return;
-  activeId=id; $('entryTitle').value=e.title||''; $('entryContent').value=e.content||''; $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; renderEntries();
+  activeId=id; $('entryTitle').value=e.title||''; $('entryContent').value=e.content||''; updateMoodPreview(e.content||''); $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; $('uploadMediaBtn').disabled=false; renderEntries(); loadEntryMedia(id);
 }
 function blankEntry(){
-  activeId=null; $('entryTitle').value=''; $('entryContent').value=''; $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; renderEntries();
+  activeId=null; $('entryTitle').value=''; $('entryContent').value=''; updateMoodPreview(''); $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; $('uploadMediaBtn').disabled=true; $('mediaFiles').value=''; $('mediaList').innerHTML='<p class=\"muted\">Save this entry before attaching media.</p>'; clearStatus('mediaStatus'); renderEntries();
 }
 async function saveEntry(){
   if(!currentUser||!encryptionKey||!encryptionSalt)return;
@@ -235,13 +271,88 @@ async function saveEntry(){
     const plain={...result.data,title,content};
     if(activeId){entries=entries.map(e=>e.id===activeId?plain:e);rawEntries=rawEntries.map(e=>e.id===activeId?result.data:e);}
     else{entries.unshift(plain);rawEntries.unshift(result.data);activeId=result.data.id;}
-    $('saveStatus').textContent='Encrypted and saved to your account.'; renderEntries();
+    $('saveStatus').textContent='Encrypted and saved to your account.'; $('uploadMediaBtn').disabled=false; renderEntries(); await loadEntryMedia(activeId);
   }catch(err){$('saveStatus').textContent='Save failed: '+friendlyError(err);}
   finally{$('saveBtn').disabled=false;}
 }
+async function loadEntryMedia(entryId){
+  $('mediaList').innerHTML=''; clearStatus('mediaStatus');
+  if(!entryId || !currentUser) return;
+  const {data,error}=await db.from('diary_media').select('id,storage_path').eq('entry_id',entryId).order('id');
+  if(error){showStatus('mediaStatus','Media list load nahi ho saki: '+friendlyError(error),true);return;}
+  if(!data?.length){$('mediaList').innerHTML='<p class="muted">No photos or videos attached to this entry yet.</p>';return;}
+  for(const item of data){
+    const row=document.createElement('div'); row.className='entry'; row.style.cursor='default';
+    const name=document.createElement('strong'); name.textContent=item.storage_path.split('/').pop().replace(/^\d+-/, 'Encrypted file ');
+    const actions=document.createElement('div'); actions.className='row';
+    const view=document.createElement('button'); view.textContent='Decrypt & open'; view.className='secondary';
+    view.addEventListener('click',()=>downloadEntryMedia(item));
+    const remove=document.createElement('button'); remove.textContent='Delete'; remove.className='danger';
+    remove.addEventListener('click',()=>deleteEntryMedia(item));
+    actions.append(view,remove); row.append(name,actions); $('mediaList').append(row);
+  }
+}
+async function uploadEntryMedia(){
+  if(!currentUser||!encryptionKey||!activeId){showStatus('mediaStatus','Pehle diary entry save karo, phir media attach karo.',true);return;}
+  const files=Array.from($('mediaFiles').files||[]);
+  if(!files.length){showStatus('mediaStatus','Pehle photo ya video select karo.',true);return;}
+  $('uploadMediaBtn').disabled=true;
+  try{
+    for(const file of files){
+      if(!file.type.startsWith('image/')&&!file.type.startsWith('video/')) throw new Error('Sirf image aur video files select karo.');
+      if(file.size>49*1024*1024) throw new Error(file.name+' 49 MB se bari hai. Free plan ki upload limit ka khayal rakho.');
+      showStatus('mediaStatus','Encrypting and uploading: '+file.name);
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const plain=new Uint8Array(await file.arrayBuffer());
+      const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},encryptionKey,plain));
+      const packed=new Uint8Array(iv.length+cipher.length); packed.set(iv,0); packed.set(cipher,iv.length);
+      const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,10)||'bin';
+      const path=currentUser.id+'/'+activeId+'/'+crypto.randomUUID()+'.'+ext+'.enc';
+      const {error:uploadError}=await db.storage.from('diary-media').upload(path,new Blob([packed],{type:'application/octet-stream'}),{contentType:'application/octet-stream',upsert:false});
+      if(uploadError) throw uploadError;
+      const {error:metaError}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path});
+      if(metaError){await db.storage.from('diary-media').remove([path]);throw metaError;}
+    }
+    $('mediaFiles').value=''; showStatus('mediaStatus','Selected media encrypted and uploaded successfully.'); await loadEntryMedia(activeId);
+  }catch(err){showStatus('mediaStatus','Upload failed: '+friendlyError(err),true);}
+  finally{$('uploadMediaBtn').disabled=!activeId;}
+}
+async function downloadEntryMedia(item){
+  try{
+    const {data,error}=await db.storage.from('diary-media').download(item.storage_path);
+    if(error) throw error;
+    const packed=new Uint8Array(await data.arrayBuffer());
+    if(packed.length<13) throw new Error('Encrypted media file is incomplete.');
+    const iv=packed.slice(0,12),cipher=packed.slice(12);
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},encryptionKey,cipher);
+    const ext=(item.storage_path.split('/').pop().match(/\.([a-z0-9]{1,10})\.enc$/i)||[])[1]||'bin';
+    const mimeByExt={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',m4v:'video/mp4','3gp':'video/3gpp'};
+    const blob=new Blob([plain],{type:mimeByExt[ext]||'application/octet-stream'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='diary-media-'+Date.now()+'.'+ext; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(err){showStatus('mediaStatus','Media open nahi ho saki: '+friendlyError(err),true);}
+}
+async function deleteEntryMedia(item){
+  if(!confirm('Is photo/video ko diary se delete karna hai?')) return;
+  const {error:storageError}=await db.storage.from('diary-media').remove([item.storage_path]);
+  if(storageError){showStatus('mediaStatus','Storage se delete nahi hua: '+friendlyError(storageError),true);return;}
+  const {error}=await db.from('diary_media').delete().eq('id',item.id);
+  if(error){showStatus('mediaStatus','File delete hui, lekin metadata delete nahi hua: '+friendlyError(error),true);return;}
+  await loadEntryMedia(activeId); showStatus('mediaStatus','Media deleted.');
+}
+
 async function deleteEntry(){
   if(!activeId)return;
   if(!confirm('Delete this diary entry? This cannot be undone.'))return;
+  // Remove attached encrypted media first so deleting an entry does not leave orphaned files.
+  const {data:mediaRows,error:mediaQueryError}=await db.from('diary_media').select('id,storage_path').eq('entry_id',activeId);
+  if(mediaQueryError){$('saveStatus').textContent='Entry delete nahi hui; attached media check failed: '+friendlyError(mediaQueryError);return;}
+  if(mediaRows?.length){
+    const paths=mediaRows.map(m=>m.storage_path);
+    const {error:storageError}=await db.storage.from('diary-media').remove(paths);
+    if(storageError){$('saveStatus').textContent='Entry delete nahi hui; media cleanup failed: '+friendlyError(storageError);return;}
+    const {error:metaError}=await db.from('diary_media').delete().eq('entry_id',activeId);
+    if(metaError){$('saveStatus').textContent='Media files removed, but metadata cleanup failed: '+friendlyError(metaError);return;}
+  }
   const {error}=await db.from('diary_entries').delete().eq('id',activeId);
   if(error){$('saveStatus').textContent='Delete failed: '+friendlyError(error);return;}
   entries=entries.filter(e=>e.id!==activeId); rawEntries=rawEntries.filter(e=>e.id!==activeId); blankEntry(); $('saveStatus').textContent='Entry deleted.'; renderEntries();
@@ -304,8 +415,10 @@ $('unlockBtn').addEventListener('click',unlockDiary);
 $('encryptionPassword').addEventListener('keydown',e=>{if(e.key==='Enter')unlockDiary();});
 $('newBtn').addEventListener('click',blankEntry);
 $('saveBtn').addEventListener('click',saveEntry);
+$('uploadMediaBtn').addEventListener('click',uploadEntryMedia);
 $('deleteBtn').addEventListener('click',deleteEntry);
 $('search').addEventListener('input',renderEntries);
+$('entryContent').addEventListener('input',e=>updateMoodPreview(e.target.value));
 $('exportBtn').addEventListener('click',downloadBackup);
 $('importFile').addEventListener('change',e=>{if(e.target.files[0])importBackup(e.target.files[0]);});
 $('deleteBtn').disabled=true;
