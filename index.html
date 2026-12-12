@@ -99,7 +99,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
         <div id="mediaList" class="hidden" aria-live="polite"></div>
         <hr>
         <h2 style="font-size:1.2rem">Add photos & videos</h2>
-        <p class="muted">Your attached photos and videos appear directly below your diary text. Media is encrypted in this browser before upload. Save the diary entry first, then attach files.</p>
+        <p class="muted">Your attached photos and videos appear directly below your diary text. Media is encrypted in this browser before upload. This page adds no file-size cap; your Supabase Storage plan and browser memory still limit very large files.</p>
         <label for="mediaFiles">Choose photos or videos</label><input id="mediaFiles" type="file" accept="image/*,video/*" multiple>
         <div class="row"><button id="uploadMediaBtn" class="secondary" disabled>Upload encrypted media</button></div>
         <div id="mediaStatus" class="status hidden" role="status"></div>
@@ -389,7 +389,8 @@ async function uploadEntryMedia(){
   try{
     for(const file of files){
       if(!file.type.startsWith('image/')&&!file.type.startsWith('video/')) throw new Error('Sirf image aur video files select karo.');
-      if(file.size>49*1024*1024) throw new Error(file.name+' 49 MB se bari hai. Free plan ki upload limit ka khayal rakho.');
+      // No app-defined file-size cap. Supabase Storage still enforces the
+      // maximum object size configured for the project's subscription.
       showStatus('mediaStatus','Encrypting and uploading: '+file.name);
       const iv=crypto.getRandomValues(new Uint8Array(12));const plain=new Uint8Array(await file.arrayBuffer());
       const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},encryptionKey,plain));
