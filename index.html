@@ -18,6 +18,7 @@ button.secondary,.filebtn.secondary{background:var(--rose);color:var(--deep)}but
 button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.muted{color:var(--muted);font:13px Arial,sans-serif;line-height:1.5}
 .hidden{display:none!important}.status{padding:10px 12px;border-radius:10px;background:#fff2f5;color:var(--deep);font:14px Arial,sans-serif;margin:12px 0;white-space:pre-wrap}
 .entry-list{display:grid;gap:9px;margin-top:14px}.entry{padding:13px 15px;border:1px solid var(--line);border-radius:13px;background:#fffafa;cursor:pointer}.entry strong{display:block;color:var(--deep);font-size:1.05rem;font-weight:normal}.entry small{color:var(--muted);font:12px Arial,sans-serif}
+.media-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px;margin-top:14px}.media-card{border:1px solid var(--line);border-radius:14px;background:#fffafa;padding:9px;min-width:0}.media-preview{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:9px;background:#f8edf1}.media-placeholder{aspect-ratio:4/3;display:grid;place-items:center;border-radius:9px;background:#f8edf1;color:var(--deep);font:13px Arial,sans-serif}.media-caption{font:12px Arial,sans-serif;color:var(--muted);overflow-wrap:anywhere;margin:7px 0}.media-card .row{gap:4px}.media-card button{font-size:12px;padding:8px 11px;margin:2px 3px 0 0}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.topbar span{font:13px Arial,sans-serif;color:var(--muted);overflow-wrap:anywhere}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320px}
 @media(min-width:760px){.editorgrid{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}.editorgrid .panel{margin:0}}
@@ -88,11 +89,6 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
       <main class="panel">
         <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
         <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
-        <div class="panel" style="margin:14px 0;padding:14px;background:#fff8fa">
-          <h2 style="font-size:1.1rem;margin-bottom:6px">Mood Insight</h2>
-          <p id="moodResult" class="muted" aria-live="polite">📝 Your mood insight will appear here as you write.</p>
-          <p class="muted">An estimate based on the words in this entry. Your writing is analyzed locally in your browser; this is not a clinical assessment.</p>
-        </div>
         <hr>
         <h2 style="font-size:1.2rem">Photos & videos</h2>
         <p class="muted">Media is encrypted in this browser before it is uploaded. Save the diary entry first, then attach files. Free-plan upload limit may apply.</p>
@@ -100,6 +96,12 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
         <div class="row"><button id="uploadMediaBtn" class="secondary" disabled>Upload encrypted media</button></div>
         <div id="mediaStatus" class="status hidden" role="status"></div>
         <div id="mediaList" class="entry-list"></div>
+
+        <div class="panel" style="margin:14px 0;padding:14px;background:#fff8fa">
+          <h2 style="font-size:1.1rem;margin-bottom:6px">Mood Insight</h2>
+          <p id="moodResult" class="muted" aria-live="polite">📝 Your mood insight will appear here as you write.</p>
+          <p class="muted">An estimate based on the words in this entry. Your writing is analyzed locally in your browser; this is not a clinical assessment.</p>
+        </div>
         <div class="row"><button id="saveBtn">Save entry</button><button id="deleteBtn" class="danger">Delete entry</button></div>
         <p id="saveStatus" class="muted">Your writing is saved when you press “Save entry”.</p>
       </main>
@@ -304,21 +306,39 @@ async function saveEntry(){
   }catch(err){$('saveStatus').textContent='Save failed: '+friendlyError(err);}
   finally{$('saveBtn').disabled=false;}
 }
+async function decryptEntryMediaBlob(item){
+  const {data,error}=await db.storage.from('diary-media').download(item.storage_path);
+  if(error) throw error;
+  const packed=new Uint8Array(await data.arrayBuffer());
+  if(packed.length<13) throw new Error('Encrypted media file is incomplete.');
+  const iv=packed.slice(0,12),cipher=packed.slice(12);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},encryptionKey,cipher);
+  const ext=(item.storage_path.split('/').pop().match(/\.([a-z0-9]{1,10})\.enc$/i)||[])[1]||'bin';
+  const mimeByExt={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',m4v:'video/mp4','3gp':'video/3gpp'};
+  return {blob:new Blob([plain],{type:mimeByExt[ext]||'application/octet-stream'}),ext};
+}
 async function loadEntryMedia(entryId){
   $('mediaList').innerHTML=''; clearStatus('mediaStatus');
   if(!entryId || !currentUser) return;
-  const {data,error}=await db.from('diary_media').select('id,storage_path').eq('entry_id',entryId).order('id');
+  const {data,error}=await db.from('diary_media').select('id,storage_path,encrypted_name,encrypted_type').eq('entry_id',entryId).order('id');
   if(error){showStatus('mediaStatus','Media list load nahi ho saki: '+friendlyError(error),true);return;}
   if(!data?.length){$('mediaList').innerHTML='<p class="muted">No photos or videos attached to this entry yet.</p>';return;}
+  $('mediaList').className='media-gallery';
   for(const item of data){
-    const row=document.createElement('div'); row.className='entry'; row.style.cursor='default';
-    const name=document.createElement('strong'); name.textContent=item.storage_path.split('/').pop().replace(/^\d+-/, 'Encrypted file ');
+    const card=document.createElement('div'); card.className='media-card';
+    const preview=document.createElement('div'); preview.className='media-placeholder'; preview.textContent='Loading preview…'; card.append(preview);
+    const caption=document.createElement('div'); caption.className='media-caption';
+    try{caption.textContent=item.encrypted_name?await decryptText(item.encrypted_name,encryptionPassword,new Map()):'Attached media';}catch{caption.textContent='Attached media';}
     const actions=document.createElement('div'); actions.className='row';
-    const view=document.createElement('button'); view.textContent='Decrypt & open'; view.className='secondary';
-    view.addEventListener('click',()=>downloadEntryMedia(item));
-    const remove=document.createElement('button'); remove.textContent='Delete'; remove.className='danger';
-    remove.addEventListener('click',()=>deleteEntryMedia(item));
-    actions.append(view,remove); row.append(name,actions); $('mediaList').append(row);
+    const view=document.createElement('button'); view.textContent='Open'; view.className='secondary'; view.addEventListener('click',()=>downloadEntryMedia(item));
+    const remove=document.createElement('button'); remove.textContent='Delete'; remove.className='danger'; remove.addEventListener('click',()=>deleteEntryMedia(item));
+    actions.append(view,remove); card.append(caption,actions); $('mediaList').append(card);
+    try{
+      const {blob}=await decryptEntryMediaBlob(item); const url=URL.createObjectURL(blob);
+      if(blob.type.startsWith('image/')){const img=document.createElement('img');img.className='media-preview';img.alt=caption.textContent;img.src=url;preview.replaceWith(img);}
+      else if(blob.type.startsWith('video/')){const video=document.createElement('video');video.className='media-preview';video.src=url;video.controls=true;video.preload='metadata';preview.replaceWith(video);}
+      else preview.textContent='Preview unavailable';
+    }catch(err){preview.textContent='Preview unavailable';}
   }
 }
 async function uploadEntryMedia(){
@@ -350,15 +370,7 @@ async function uploadEntryMedia(){
 }
 async function downloadEntryMedia(item){
   try{
-    const {data,error}=await db.storage.from('diary-media').download(item.storage_path);
-    if(error) throw error;
-    const packed=new Uint8Array(await data.arrayBuffer());
-    if(packed.length<13) throw new Error('Encrypted media file is incomplete.');
-    const iv=packed.slice(0,12),cipher=packed.slice(12);
-    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},encryptionKey,cipher);
-    const ext=(item.storage_path.split('/').pop().match(/\.([a-z0-9]{1,10})\.enc$/i)||[])[1]||'bin';
-    const mimeByExt={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',m4v:'video/mp4','3gp':'video/3gpp'};
-    const blob=new Blob([plain],{type:mimeByExt[ext]||'application/octet-stream'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='diary-media-'+Date.now()+'.'+ext; a.click();
+    const {blob,ext}=await decryptEntryMediaBlob(item); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='diary-media-'+Date.now()+'.'+ext; a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(err){showStatus('mediaStatus','Media open nahi ho saki: '+friendlyError(err),true);}
 }
