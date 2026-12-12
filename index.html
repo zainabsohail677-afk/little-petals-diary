@@ -18,7 +18,7 @@ input:focus,textarea:focus{border-color:var(--pink);box-shadow:0 0 0 3px #d97791
 .rich-editor:after{content:'✿  LITTLE PETALS  ✿';position:absolute;top:13px;right:17px;color:#c18a9f;font:10px Georgia,serif;letter-spacing:2px;opacity:.8;pointer-events:none}
 .rich-editor:focus{border-color:#d9a4b4;box-shadow:inset 5px 0 9px rgba(141,73,97,.045),0 0 0 3px #d9779118,0 7px 18px rgba(141,73,97,.09)}.rich-editor:empty:before{content:attr(data-placeholder);color:#ad98a2;pointer-events:none;font-style:italic}
 .rich-editor p{margin:0 0 .85em}.rich-editor figure{margin:16px 0 18px;max-width:min(100%,520px)}
-.rich-editor p{margin:0 0 .7em}.inline-diary-media{display:block;max-width:min(100%,520px);margin:14px 0;padding:8px;border:1px solid #ead6df;border-radius:8px;background:rgba(255,248,250,.88);box-shadow:0 3px 9px rgba(141,73,97,.08)}.inline-diary-media img,.inline-diary-media video{display:block;max-width:100%;max-height:420px;border-radius:8px}.inline-diary-media figcaption{font:12px Arial,sans-serif;color:var(--muted);margin-top:6px}
+.rich-editor p{margin:0 0 .7em}.inline-diary-media{display:block;max-width:min(100%,520px);margin:14px 0;padding:8px;border:1px solid #ead6df;border-radius:8px;background:rgba(255,248,250,.88);box-shadow:0 3px 9px rgba(141,73,97,.08)}.inline-diary-media img,.inline-diary-media video{display:block;max-width:100%;max-height:420px;border-radius:8px}.inline-diary-media figcaption{font:12px Arial,sans-serif;color:var(--muted);margin-top:6px}.inline-media-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.inline-media-actions button{font-size:12px;padding:7px 11px;margin:0}.inline-media-actions input{display:none}
 button,.filebtn{border:0;border-radius:999px;padding:11px 18px;background:var(--pink);color:white;font-size:14px;cursor:pointer;margin:8px 6px 0 0}
 button.secondary,.filebtn.secondary{background:var(--rose);color:var(--deep)}button.danger{background:#f5e1e4;color:#8a344b}
 button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.muted{color:var(--muted);font:13px Arial,sans-serif;line-height:1.5}
@@ -299,7 +299,7 @@ function openEntry(id){
   activeId=id; $('entryTitle').value=e.title||''; $('entryContent').innerHTML=safeEditorHTML(e.content||''); updateMoodPreview(stripHTML(e.content||'')); $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; $('uploadMediaBtn').disabled=false; renderEntries(); loadEntryMedia(id);
 }
 function blankEntry(){
-  activeId=null; $('entryTitle').value=''; $('entryContent').innerHTML=''; updateMoodPreview(''); $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; $('uploadMediaBtn').disabled=true; $('mediaFiles').value=''; $('mediaList').innerHTML='<p class=\"muted\">Save this entry before attaching media.</p>'; clearStatus('mediaStatus'); renderEntries();
+  activeId=null; $('entryTitle').value=''; $('entryContent').innerHTML=''; updateMoodPreview(''); $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; $('uploadMediaBtn').disabled=true; $('mediaFiles').value=''; $('mediaList').innerHTML='<p class=\"muted\">Select a file, then upload. A new entry will be saved automatically.</p>'; $('uploadMediaBtn').disabled=true; clearStatus('mediaStatus'); renderEntries();
 }
 async function saveEntry(){
   if(!currentUser||!encryptionKey||!encryptionSalt)return;
@@ -364,13 +364,23 @@ async function renderInlineMedia(figure,item){
     else if(blob.type.startsWith('video/')){const video=document.createElement('video');video.src=url;video.controls=true;video.preload='metadata';figure.append(video);}
     else figure.textContent='Preview unavailable';
     const caption=document.createElement('figcaption');try{caption.textContent=item.encrypted_name?await decryptText(item.encrypted_name,encryptionPassword,new Map()):'Attached media';}catch{caption.textContent='Attached media';}figure.append(caption);
+    const actions=document.createElement('div');actions.className='inline-media-actions';
+    const replaceBtn=document.createElement('button');replaceBtn.type='button';replaceBtn.className='secondary';replaceBtn.textContent='Replace';
+    const picker=document.createElement('input');picker.type='file';picker.accept='image/*,video/*';
+    replaceBtn.addEventListener('click',()=>picker.click());
+    picker.addEventListener('change',async()=>{if(picker.files?.[0]) await replaceEntryMedia(item,figure,picker.files[0]);});
+    const deleteBtn=document.createElement('button');deleteBtn.type='button';deleteBtn.className='danger';deleteBtn.textContent='Delete';deleteBtn.addEventListener('click',()=>deleteEntryMedia(item,figure));
+    actions.append(replaceBtn,deleteBtn,picker);figure.append(actions);
   }catch{figure.textContent='Preview unavailable — use the media upload section to check this attachment.';}
 }
 
 async function uploadEntryMedia(){
-  if(!currentUser||!encryptionKey||!activeId){showStatus('mediaStatus','Pehle diary entry save karo, phir media attach karo.',true);return;}
+  if(!currentUser||!encryptionKey){showStatus('mediaStatus','Pehle diary unlock karo, phir media attach karo.',true);return;}
   const files=Array.from($('mediaFiles').files||[]);
   if(!files.length){showStatus('mediaStatus','Pehle photo ya video select karo.',true);return;}
+  // Automatically save a new entry before uploading, instead of leaving the button disabled.
+  if(!activeId){await saveEntry();}
+  if(!activeId){showStatus('mediaStatus','Pehle entry mein title ya text likho; entry save nahi hui, is liye upload abhi nahi ho saka.',true);return;}
   // Remember the writing cursor so each upload is inserted exactly where the user was typing.
   const editor=$('entryContent');editor.focus();
   let savedRange=lastEditorRange?lastEditorRange.cloneRange():null;const selection=window.getSelection();
@@ -415,13 +425,52 @@ async function downloadEntryMedia(item){
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(err){showStatus('mediaStatus','Media open nahi ho saki: '+friendlyError(err),true);}
 }
-async function deleteEntryMedia(item){
+async function saveInlineMediaContent(){
+  const html=safeEditorHTML($('entryContent').innerHTML);
+  const encryptedContent=await encryptText(html,encryptionKey,encryptionSalt);
+  const {error}=await db.from('diary_entries').update({content:encryptedContent,updated_at:new Date().toISOString()}).eq('id',activeId);
+  if(error) throw error;
+  const entry=entries.find(e=>e.id===activeId);if(entry)entry.content=html;
+  const raw=rawEntries.find(e=>e.id===activeId);if(raw)raw.content=encryptedContent;
+}
+async function deleteEntryMedia(item,figure){
   if(!confirm('Is photo/video ko diary se delete karna hai?')) return;
   const {error:storageError}=await db.storage.from('diary-media').remove([item.storage_path]);
   if(storageError){showStatus('mediaStatus','Storage se delete nahi hua: '+friendlyError(storageError),true);return;}
   const {error}=await db.from('diary_media').delete().eq('id',item.id);
   if(error){showStatus('mediaStatus','File delete hui, lekin metadata delete nahi hua: '+friendlyError(error),true);return;}
-  await loadEntryMedia(activeId); showStatus('mediaStatus','Media deleted.');
+  if(figure) figure.remove();
+  try{await saveInlineMediaContent();showStatus('mediaStatus','Photo/video deleted from your diary.');}
+  catch(err){showStatus('mediaStatus','Media delete ho gayi, lekin entry save nahi hui: '+friendlyError(err),true);}
+}
+async function replaceEntryMedia(oldItem,figure,file){
+  if(!currentUser||!encryptionKey||!activeId){showStatus('mediaStatus','Pehle diary unlock karo aur entry open rakho.',true);return;}
+  if(!file.type.startsWith('image/')&&!file.type.startsWith('video/')){showStatus('mediaStatus','Sirf image ya video select karo.',true);return;}
+  if(file.size>49*1024*1024){showStatus('mediaStatus','File 49 MB se bari hai.',true);return;}
+  const replaceBtn=figure.querySelector('.inline-media-actions button');if(replaceBtn)replaceBtn.disabled=true;
+  try{
+    showStatus('mediaStatus','New media encrypt aur upload ho rahi hai…');
+    const iv=crypto.getRandomValues(new Uint8Array(12));const plain=new Uint8Array(await file.arrayBuffer());
+    const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},encryptionKey,plain));
+    const packed=new Uint8Array(iv.length+cipher.length);packed.set(iv,0);packed.set(cipher,iv.length);
+    const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,10)||'bin';
+    const path=currentUser.id+'/'+activeId+'/'+crypto.randomUUID()+'.'+ext+'.enc';
+    const {error:upErr}=await db.storage.from('diary-media').upload(path,new Blob([packed],{type:'application/octet-stream'}),{contentType:'application/octet-stream',upsert:false});
+    if(upErr)throw upErr;
+    const encryptedName=await encryptText(file.name,encryptionKey,encryptionSalt);
+    const encryptedType=await encryptText(file.type||'application/octet-stream',encryptionKey,encryptionSalt);
+    const {data:meta,error:metaErr}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path,encrypted_name:encryptedName,encrypted_type:encryptedType}).select('id').single();
+    if(metaErr){await db.storage.from('diary-media').remove([path]);throw metaErr;}
+    figure.dataset.mediaId=meta.id;figure.dataset.loaded='';
+    await renderInlineMedia(figure,{id:meta.id,storage_path:path,encrypted_name:encryptedName,encrypted_type:encryptedType});
+    await saveInlineMediaContent();
+    const {error:oldStorageErr}=await db.storage.from('diary-media').remove([oldItem.storage_path]);
+    if(oldStorageErr)throw oldStorageErr;
+    const {error:oldMetaErr}=await db.from('diary_media').delete().eq('id',oldItem.id);
+    if(oldMetaErr)throw oldMetaErr;
+    showStatus('mediaStatus','Photo/video successfully replaced.');
+  }catch(err){showStatus('mediaStatus','Replace failed: '+friendlyError(err),true);}
+  finally{if(replaceBtn)replaceBtn.disabled=false;}
 }
 
 async function deleteEntry(){
@@ -500,6 +549,12 @@ $('encryptionPassword').addEventListener('keydown',e=>{if(e.key==='Enter')unlock
 $('newBtn').addEventListener('click',blankEntry);
 $('saveBtn').addEventListener('click',saveEntry);
 $('uploadMediaBtn').addEventListener('click',uploadEntryMedia);
+$('mediaFiles').addEventListener('change',()=>{
+  const ready=!!(currentUser&&encryptionKey&&$('mediaFiles').files&&$('mediaFiles').files.length);
+  $('uploadMediaBtn').disabled=!ready;
+  if(ready&&!activeId) showStatus('mediaStatus','File selected. Upload par click karne se pehle entry automatically save hogi.');
+  else if(ready) clearStatus('mediaStatus');
+});
 $('deleteBtn').addEventListener('click',deleteEntry);
 $('search').addEventListener('input',renderEntries);
 $('entryContent').addEventListener('input',()=>{updateMoodPreview(editorPlainText());const sel=window.getSelection();if(sel&&sel.rangeCount&&$('entryContent').contains(sel.anchorNode))lastEditorRange=sel.getRangeAt(0).cloneRange();});
