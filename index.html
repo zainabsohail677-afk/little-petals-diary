@@ -89,13 +89,13 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
       <main class="panel">
         <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
         <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
+        <div id="mediaList" class="media-gallery" aria-label="Photos and videos attached to this entry"></div>
         <hr>
-        <h2 style="font-size:1.2rem">Photos & videos</h2>
+        <h2 style="font-size:1.2rem">Add photos & videos</h2>
         <p class="muted">Media is encrypted in this browser before it is uploaded. Save the diary entry first, then attach files. Free-plan upload limit may apply.</p>
         <label for="mediaFiles">Choose photos or videos</label><input id="mediaFiles" type="file" accept="image/*,video/*" multiple>
         <div class="row"><button id="uploadMediaBtn" class="secondary" disabled>Upload encrypted media</button></div>
         <div id="mediaStatus" class="status hidden" role="status"></div>
-        <div id="mediaList" class="entry-list"></div>
 
         <div class="panel" style="margin:14px 0;padding:14px;background:#fff8fa">
           <h2 style="font-size:1.1rem;margin-bottom:6px">Mood Insight</h2>
