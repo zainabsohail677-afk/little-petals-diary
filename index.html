@@ -12,7 +12,13 @@
 .panel{background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 10px 35px #8d49610d;margin:16px 0}
 h2{font-weight:normal;color:var(--deep);margin:0 0 14px}label{display:block;font-size:.95rem;margin:12px 0 6px;color:var(--deep)}
 input,textarea{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:#fffdfd;color:var(--ink);font:16px Arial,sans-serif;outline:none}
-textarea{min-height:230px;resize:vertical;line-height:1.6}input:focus,textarea:focus{border-color:var(--pink);box-shadow:0 0 0 3px #d9779118}
+input:focus,textarea:focus{border-color:var(--pink);box-shadow:0 0 0 3px #d9779118}
+/* Physical scrapbook-style diary page: paper texture, dotted grid, margin and binder holes. */
+.rich-editor{position:relative;width:100%;min-height:390px;padding:54px 28px 34px 58px;border:1px solid #ead6df;border-radius:7px 13px 13px 7px;background-color:#fffefa;background-image:radial-gradient(circle at 18px 27px,#d9bdc9 0 4px,transparent 4.8px),linear-gradient(90deg,transparent 43px,rgba(217,119,145,.32) 44px,transparent 45px),radial-gradient(circle,rgba(190,164,179,.34) .9px,transparent 1.25px);background-size:36px 54px,100% 100%,18px 18px;background-position:0 0,0 0,0 0;background-repeat:repeat-y,no-repeat,repeat;color:#493943;font:16px/1.9 Georgia,serif;outline:none;overflow-wrap:anywhere;white-space:pre-wrap;box-shadow:inset 5px 0 9px rgba(141,73,97,.045),0 7px 18px rgba(141,73,97,.09)}
+.rich-editor:after{content:'✿  LITTLE PETALS  ✿';position:absolute;top:13px;right:17px;color:#c18a9f;font:10px Georgia,serif;letter-spacing:2px;opacity:.8;pointer-events:none}
+.rich-editor:focus{border-color:#d9a4b4;box-shadow:inset 5px 0 9px rgba(141,73,97,.045),0 0 0 3px #d9779118,0 7px 18px rgba(141,73,97,.09)}.rich-editor:empty:before{content:attr(data-placeholder);color:#ad98a2;pointer-events:none;font-style:italic}
+.rich-editor p{margin:0 0 .85em}.rich-editor figure{margin:16px 0 18px;max-width:min(100%,520px)}
+.rich-editor p{margin:0 0 .7em}.inline-diary-media{display:block;max-width:min(100%,520px);margin:14px 0;padding:8px;border:1px solid #ead6df;border-radius:8px;background:rgba(255,248,250,.88);box-shadow:0 3px 9px rgba(141,73,97,.08)}.inline-diary-media img,.inline-diary-media video{display:block;max-width:100%;max-height:420px;border-radius:8px}.inline-diary-media figcaption{font:12px Arial,sans-serif;color:var(--muted);margin-top:6px}
 button,.filebtn{border:0;border-radius:999px;padding:11px 18px;background:var(--pink);color:white;font-size:14px;cursor:pointer;margin:8px 6px 0 0}
 button.secondary,.filebtn.secondary{background:var(--rose);color:var(--deep)}button.danger{background:#f5e1e4;color:#8a344b}
 button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.muted{color:var(--muted);font:13px Arial,sans-serif;line-height:1.5}
@@ -22,6 +28,7 @@ button:disabled{opacity:.55;cursor:wait}.row{display:flex;gap:10px;flex-wrap:wra
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.topbar span{font:13px Arial,sans-serif;color:var(--muted);overflow-wrap:anywhere}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320px}
 @media(min-width:760px){.editorgrid{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}.editorgrid .panel{margin:0}}
+@media(max-width:520px){.rich-editor{min-height:340px;padding:50px 16px 28px 48px;background-size:34px 52px,100% 100%,16px 16px;background-position:0 0,0 0,0 0}.rich-editor:after{font-size:9px;letter-spacing:1.4px}}
 
 /* Brief welcome cover shown whenever the diary page opens. */
 .cover-screen{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 35%,#fff 0%,#fff8f6 42%,#f9e7ed 100%);opacity:1;visibility:visible;transition:opacity .8s ease,visibility .8s ease}
@@ -88,8 +95,8 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
       </aside>
       <main class="panel">
         <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
-        <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
-        <div id="mediaList" class="media-gallery" aria-live="polite"></div>
+        <label for="entryContent">Your thoughts</label><div id="entryContent" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Write whatever is on your mind..."></div>
+        <div id="mediaList" class="hidden" aria-live="polite"></div>
         <hr>
         <h2 style="font-size:1.2rem">Add photos & videos</h2>
         <p class="muted">Your attached photos and videos appear directly below your diary text. Media is encrypted in this browser before upload. Save the diary entry first, then attach files.</p>
@@ -251,6 +258,16 @@ const MOOD_WORDS={
   'Grateful':{emoji:'🙏',words:['grateful','thankful','shukar','shukar alhamdulillah','alhamdulillah','blessed','blessing','thank you Allah','Allah ka shukar','grateful for','🙏']},
   'Tired':{emoji:'😴',words:['tired','exhausted','thak','thaki','bohat thak','neend nahi','sleepy','drained','low energy','burnt out','overwhelmed','😴']}
 };
+function editorPlainText(){return $('entryContent').innerText||$('entryContent').textContent||'';}
+function stripHTML(value){const d=new DOMParser().parseFromString(String(value||''),'text/html');return d.body.textContent||'';}
+function safeEditorHTML(html){
+  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+  const allowed=new Set(['P','DIV','BR','B','STRONG','I','EM','U','UL','OL','LI','BLOCKQUOTE','FIGURE','FIGCAPTION']);
+  const clean=(node)=>{for(const child of [...node.children]){if(!allowed.has(child.tagName)){child.replaceWith(document.createTextNode(child.textContent||''));continue;}
+    if(child.tagName==='FIGURE'){const mid=child.getAttribute('data-media-id');if(!mid){child.remove();continue;}[...child.attributes].forEach(a=>{if(a.name!=='data-media-id')child.removeAttribute(a.name);});child.innerHTML='';continue;}
+    [...child.attributes].forEach(a=>child.removeAttribute(a.name));clean(child);}};
+  clean(doc.body);return doc.body.innerHTML;
+}
 function detectMood(text){
   const t=String(text||'').toLowerCase();
   if(!t.trim()) return {label:'No entry yet',emoji:'📝',note:'Your mood insight will appear here once you start writing.'};
@@ -266,28 +283,28 @@ function updateMoodPreview(text){
 }
 function renderEntries(){
   const q=$('search').value.trim().toLowerCase();
-  const filtered=entries.filter(e=>(e.title||'').toLowerCase().includes(q)||(e.content||'').toLowerCase().includes(q));
+  const filtered=entries.filter(e=>(e.title||'').toLowerCase().includes(q)||stripHTML(e.content||'').toLowerCase().includes(q));
   $('entryList').innerHTML='';
   if(!filtered.length){$('entryList').innerHTML='<p class="muted">No entries yet. Start with “New entry”.</p>';return;}
   filtered.forEach(e=>{
     const item=document.createElement('button'); item.className='entry'; item.style.textAlign='left'; item.style.width='100%'; item.style.margin='0'; item.style.borderRadius='13px'; item.style.background=e.id===activeId?'#fbe8ee':'#fffafa'; item.style.color='inherit';
     const title=document.createElement('strong'); title.textContent=e.title||'Untitled entry';
     const date=document.createElement('small'); date.textContent=new Date(e.updated_at||e.created_at).toLocaleString();
-    const mood=document.createElement('small'); const detectedMood=detectMood(e.content); mood.textContent=detectedMood.emoji+' '+detectedMood.label; mood.style.display='block'; mood.style.marginTop='4px';
+    const mood=document.createElement('small'); const detectedMood=detectMood(stripHTML(e.content)); mood.textContent=detectedMood.emoji+' '+detectedMood.label; mood.style.display='block'; mood.style.marginTop='4px';
     item.append(title,date,mood); item.addEventListener('click',()=>openEntry(e.id)); $('entryList').append(item);
   });
 }
 function openEntry(id){
   const e=entries.find(x=>x.id===id); if(!e)return;
-  activeId=id; $('entryTitle').value=e.title||''; $('entryContent').value=e.content||''; updateMoodPreview(e.content||''); $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; $('uploadMediaBtn').disabled=false; renderEntries(); loadEntryMedia(id);
+  activeId=id; $('entryTitle').value=e.title||''; $('entryContent').innerHTML=safeEditorHTML(e.content||''); updateMoodPreview(stripHTML(e.content||'')); $('saveStatus').textContent='Entry opened.'; $('deleteBtn').disabled=false; $('uploadMediaBtn').disabled=false; renderEntries(); loadEntryMedia(id);
 }
 function blankEntry(){
-  activeId=null; $('entryTitle').value=''; $('entryContent').value=''; updateMoodPreview(''); $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; $('uploadMediaBtn').disabled=true; $('mediaFiles').value=''; $('mediaList').innerHTML='<p class=\"muted\">Save this entry before attaching media.</p>'; clearStatus('mediaStatus'); renderEntries();
+  activeId=null; $('entryTitle').value=''; $('entryContent').innerHTML=''; updateMoodPreview(''); $('saveStatus').textContent='New entry — press Save entry when ready.'; $('deleteBtn').disabled=true; $('uploadMediaBtn').disabled=true; $('mediaFiles').value=''; $('mediaList').innerHTML='<p class=\"muted\">Save this entry before attaching media.</p>'; clearStatus('mediaStatus'); renderEntries();
 }
 async function saveEntry(){
   if(!currentUser||!encryptionKey||!encryptionSalt)return;
-  const title=$('entryTitle').value.trim(); const content=$('entryContent').value;
-  if(!title && !content.trim()){showStatus('saveStatus','Write a title or some text before saving.',true);return;}
+  const title=$('entryTitle').value.trim(); const content=safeEditorHTML($('entryContent').innerHTML); const plainContent=stripHTML(content);
+  if(!title && !plainContent.trim() && !content.includes('data-media-id')){showStatus('saveStatus','Write a title or some text before saving.',true);return;}
   $('saveBtn').disabled=true; $('saveStatus').textContent='Encrypting and saving...';
   try{
     const encryptedTitle=await encryptText(title,encryptionKey,encryptionSalt);
@@ -318,56 +335,80 @@ async function decryptEntryMediaBlob(item){
   return {blob:new Blob([plain],{type:mimeByExt[ext]||'application/octet-stream'}),ext};
 }
 async function loadEntryMedia(entryId){
-  $('mediaList').innerHTML=''; clearStatus('mediaStatus');
+  clearStatus('mediaStatus');
   if(!entryId || !currentUser) return;
   const {data,error}=await db.from('diary_media').select('id,storage_path,encrypted_name,encrypted_type').eq('entry_id',entryId).order('id');
   if(error){showStatus('mediaStatus','Media list load nahi ho saki: '+friendlyError(error),true);return;}
-  if(!data?.length){$('mediaList').innerHTML='';return;}
-  $('mediaList').className='media-gallery';
-  for(const item of data){
-    const card=document.createElement('div'); card.className='media-card';
-    const preview=document.createElement('div'); preview.className='media-placeholder'; preview.textContent='Loading preview…'; card.append(preview);
-    const caption=document.createElement('div'); caption.className='media-caption';
-    try{caption.textContent=item.encrypted_name?await decryptText(item.encrypted_name,encryptionPassword,new Map()):'Attached media';}catch{caption.textContent='Attached media';}
-    const actions=document.createElement('div'); actions.className='row';
-    const view=document.createElement('button'); view.textContent='Open'; view.className='secondary'; view.addEventListener('click',()=>downloadEntryMedia(item));
-    const remove=document.createElement('button'); remove.textContent='Delete'; remove.className='danger'; remove.addEventListener('click',()=>deleteEntryMedia(item));
-    actions.append(view,remove); card.append(caption,actions); $('mediaList').append(card);
-    try{
-      const {blob}=await decryptEntryMediaBlob(item); const url=URL.createObjectURL(blob);
-      if(blob.type.startsWith('image/')){const img=document.createElement('img');img.className='media-preview';img.alt=caption.textContent;img.src=url;preview.replaceWith(img);}
-      else if(blob.type.startsWith('video/')){const video=document.createElement('video');video.className='media-preview';video.src=url;video.controls=true;video.preload='metadata';preview.replaceWith(video);}
-      else preview.textContent='Preview unavailable';
-    }catch(err){preview.textContent='Preview unavailable';}
+  const editor=$('entryContent');
+  const linked=new Set([...editor.querySelectorAll('figure[data-media-id]')].map(n=>n.dataset.mediaId));
+  const rows=data||[];
+  for(const item of rows){
+    const marker=editor.querySelector('figure[data-media-id="'+CSS.escape(String(item.id))+'"]');
+    if(marker){await renderInlineMedia(marker,item);}
+  }
+  // Older attachments that were uploaded before inline placement are kept visible at the end.
+  const unplaced=rows.filter(item=>!linked.has(String(item.id)) && !editor.querySelector('figure[data-media-id="'+CSS.escape(String(item.id))+'"]'));
+  for(const item of unplaced){
+    const figure=document.createElement('figure');figure.className='inline-diary-media';figure.dataset.mediaId=item.id;
+    editor.append(document.createElement('br'),figure);
+    await renderInlineMedia(figure,item);
   }
 }
+async function renderInlineMedia(figure,item){
+  figure.className='inline-diary-media';figure.contentEditable='false';
+  if(figure.dataset.loaded==='1')return;
+  figure.dataset.loaded='1';figure.textContent='Loading attached media…';
+  try{
+    const {blob}=await decryptEntryMediaBlob(item);const url=URL.createObjectURL(blob);figure.innerHTML='';
+    if(blob.type.startsWith('image/')){const img=document.createElement('img');img.src=url;img.alt='Diary photo';figure.append(img);}
+    else if(blob.type.startsWith('video/')){const video=document.createElement('video');video.src=url;video.controls=true;video.preload='metadata';figure.append(video);}
+    else figure.textContent='Preview unavailable';
+    const caption=document.createElement('figcaption');try{caption.textContent=item.encrypted_name?await decryptText(item.encrypted_name,encryptionPassword,new Map()):'Attached media';}catch{caption.textContent='Attached media';}figure.append(caption);
+  }catch{figure.textContent='Preview unavailable — use the media upload section to check this attachment.';}
+}
+
 async function uploadEntryMedia(){
   if(!currentUser||!encryptionKey||!activeId){showStatus('mediaStatus','Pehle diary entry save karo, phir media attach karo.',true);return;}
   const files=Array.from($('mediaFiles').files||[]);
   if(!files.length){showStatus('mediaStatus','Pehle photo ya video select karo.',true);return;}
+  // Remember the writing cursor so each upload is inserted exactly where the user was typing.
+  const editor=$('entryContent');editor.focus();
+  let savedRange=lastEditorRange?lastEditorRange.cloneRange():null;const selection=window.getSelection();
+  if(!savedRange&&selection&&selection.rangeCount&&editor.contains(selection.anchorNode)){savedRange=selection.getRangeAt(0).cloneRange();}
   $('uploadMediaBtn').disabled=true;
   try{
     for(const file of files){
       if(!file.type.startsWith('image/')&&!file.type.startsWith('video/')) throw new Error('Sirf image aur video files select karo.');
       if(file.size>49*1024*1024) throw new Error(file.name+' 49 MB se bari hai. Free plan ki upload limit ka khayal rakho.');
       showStatus('mediaStatus','Encrypting and uploading: '+file.name);
-      const iv=crypto.getRandomValues(new Uint8Array(12));
-      const plain=new Uint8Array(await file.arrayBuffer());
+      const iv=crypto.getRandomValues(new Uint8Array(12));const plain=new Uint8Array(await file.arrayBuffer());
       const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},encryptionKey,plain));
-      const packed=new Uint8Array(iv.length+cipher.length); packed.set(iv,0); packed.set(cipher,iv.length);
+      const packed=new Uint8Array(iv.length+cipher.length);packed.set(iv,0);packed.set(cipher,iv.length);
       const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,10)||'bin';
       const path=currentUser.id+'/'+activeId+'/'+crypto.randomUUID()+'.'+ext+'.enc';
       const {error:uploadError}=await db.storage.from('diary-media').upload(path,new Blob([packed],{type:'application/octet-stream'}),{contentType:'application/octet-stream',upsert:false});
-      if(uploadError) throw uploadError;
+      if(uploadError)throw uploadError;
       const encryptedName=await encryptText(file.name,encryptionKey,encryptionSalt);
-      const encryptedType=await encryptText(file.type || 'application/octet-stream',encryptionKey,encryptionSalt);
-      const {error:metaError}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path,encrypted_name:encryptedName,encrypted_type:encryptedType});
+      const encryptedType=await encryptText(file.type||'application/octet-stream',encryptionKey,encryptionSalt);
+      const {data:meta,error:metaError}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path,encrypted_name:encryptedName,encrypted_type:encryptedType}).select('id').single();
       if(metaError){await db.storage.from('diary-media').remove([path]);throw metaError;}
+      const figure=document.createElement('figure');figure.className='inline-diary-media';figure.dataset.mediaId=meta.id;figure.contentEditable='false';
+      if(savedRange){try{const sel=window.getSelection();sel.removeAllRanges();sel.addRange(savedRange);savedRange.deleteContents();savedRange.insertNode(figure);savedRange.setStartAfter(figure);savedRange.collapse(true);lastEditorRange=savedRange.cloneRange();}catch{editor.append(figure);}}
+      else {editor.append(figure);lastEditorRange=null;}
+      await renderInlineMedia(figure,{id:meta.id,storage_path:path,encrypted_name:encryptedName,encrypted_type:encryptedType});
+      // Save the updated rich entry after each uploaded file so placement is not lost.
+      const updatedHTML=safeEditorHTML(editor.innerHTML);const encryptedContent=await encryptText(updatedHTML,encryptionKey,encryptionSalt);
+      const {error:saveError}=await db.from('diary_entries').update({content:encryptedContent,updated_at:new Date().toISOString()}).eq('id',activeId);
+      if(saveError)throw saveError;
+      const current=entries.find(e=>e.id===activeId);if(current)current.content=updatedHTML;
+      const raw=rawEntries.find(e=>e.id===activeId);if(raw)raw.content=encryptedContent;
+      savedRange=null;
     }
-    $('mediaFiles').value=''; showStatus('mediaStatus','Selected media encrypted and uploaded successfully.'); await loadEntryMedia(activeId);
+    $('mediaFiles').value='';showStatus('mediaStatus','Media encrypted, uploaded and inserted into your writing. Press Save entry to continue editing.');
   }catch(err){showStatus('mediaStatus','Upload failed: '+friendlyError(err),true);}
   finally{$('uploadMediaBtn').disabled=!activeId;}
 }
+
 async function downloadEntryMedia(item){
   try{
     const {blob,ext}=await decryptEntryMediaBlob(item); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='diary-media-'+Date.now()+'.'+ext; a.click();
@@ -461,7 +502,12 @@ $('saveBtn').addEventListener('click',saveEntry);
 $('uploadMediaBtn').addEventListener('click',uploadEntryMedia);
 $('deleteBtn').addEventListener('click',deleteEntry);
 $('search').addEventListener('input',renderEntries);
-$('entryContent').addEventListener('input',e=>updateMoodPreview(e.target.value));
+$('entryContent').addEventListener('input',()=>{updateMoodPreview(editorPlainText());const sel=window.getSelection();if(sel&&sel.rangeCount&&$('entryContent').contains(sel.anchorNode))lastEditorRange=sel.getRangeAt(0).cloneRange();});
+let lastEditorRange=null;
+$('entryContent').addEventListener('keyup',()=>{const sel=window.getSelection();if(sel&&sel.rangeCount&&$('entryContent').contains(sel.anchorNode))lastEditorRange=sel.getRangeAt(0).cloneRange();});
+$('entryContent').addEventListener('mouseup',()=>{const sel=window.getSelection();if(sel&&sel.rangeCount&&$('entryContent').contains(sel.anchorNode))lastEditorRange=sel.getRangeAt(0).cloneRange();});
+document.addEventListener('selectionchange',()=>{const sel=window.getSelection();if(sel&&sel.rangeCount&&$('entryContent').contains(sel.anchorNode))lastEditorRange=sel.getRangeAt(0).cloneRange();});
+$('entryContent').addEventListener('paste',e=>{e.preventDefault();const text=(e.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,text);});
 $('exportBtn').addEventListener('click',downloadBackup);
 $('importFile').addEventListener('change',e=>{if(e.target.files[0])importBackup(e.target.files[0]);});
 $('deleteBtn').disabled=true;
