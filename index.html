@@ -52,7 +52,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
   </div>
 </div>
 <div class="wrap">
-  <header class="brand"><h1>Little Petals</h1><p>A little place for your thoughts </p></header>
+  <header class="brand"><h1>Little Petals</h1><p>A little place for your thoughts 🌷</p></header>
 
   <section id="authPanel" class="panel">
     <h2>Welcome to your diary</h2>
@@ -339,7 +339,8 @@ async function uploadEntryMedia(){
       const path=currentUser.id+'/'+activeId+'/'+crypto.randomUUID()+'.'+ext+'.enc';
       const {error:uploadError}=await db.storage.from('diary-media').upload(path,new Blob([packed],{type:'application/octet-stream'}),{contentType:'application/octet-stream',upsert:false});
       if(uploadError) throw uploadError;
-      const {error:metaError}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path});
+      const encryptedName=await encryptText(file.name,encryptionKey,encryptionSalt);
+      const {error:metaError}=await db.from('diary_media').insert({user_id:currentUser.id,entry_id:activeId,storage_path:path,encrypted_name:encryptedName});
       if(metaError){await db.storage.from('diary-media').remove([path]);throw metaError;}
     }
     $('mediaFiles').value=''; showStatus('mediaStatus','Selected media encrypted and uploaded successfully.'); await loadEntryMedia(activeId);
