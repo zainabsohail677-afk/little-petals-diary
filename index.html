@@ -89,10 +89,10 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}.search{max-width:320
       <main class="panel">
         <label for="entryTitle">Entry title</label><input id="entryTitle" maxlength="160" placeholder="A title for today...">
         <label for="entryContent">Your thoughts</label><textarea id="entryContent" placeholder="Write whatever is on your mind..."></textarea>
-        <div id="mediaList" class="media-gallery" aria-label="Photos and videos attached to this entry"></div>
+        <div id="mediaList" class="media-gallery" aria-live="polite"></div>
         <hr>
         <h2 style="font-size:1.2rem">Add photos & videos</h2>
-        <p class="muted">Media is encrypted in this browser before it is uploaded. Save the diary entry first, then attach files. Free-plan upload limit may apply.</p>
+        <p class="muted">Your attached photos and videos appear directly below your diary text. Media is encrypted in this browser before upload. Save the diary entry first, then attach files.</p>
         <label for="mediaFiles">Choose photos or videos</label><input id="mediaFiles" type="file" accept="image/*,video/*" multiple>
         <div class="row"><button id="uploadMediaBtn" class="secondary" disabled>Upload encrypted media</button></div>
         <div id="mediaStatus" class="status hidden" role="status"></div>
@@ -322,7 +322,7 @@ async function loadEntryMedia(entryId){
   if(!entryId || !currentUser) return;
   const {data,error}=await db.from('diary_media').select('id,storage_path,encrypted_name,encrypted_type').eq('entry_id',entryId).order('id');
   if(error){showStatus('mediaStatus','Media list load nahi ho saki: '+friendlyError(error),true);return;}
-  if(!data?.length){$('mediaList').innerHTML='<p class="muted">No photos or videos attached to this entry yet.</p>';return;}
+  if(!data?.length){$('mediaList').innerHTML='';return;}
   $('mediaList').className='media-gallery';
   for(const item of data){
     const card=document.createElement('div'); card.className='media-card';
